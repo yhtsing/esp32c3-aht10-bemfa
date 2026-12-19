@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32C3-AHT10 BLE 配网 / 温湿度</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1115;
+    --card: #171a21;
+    --line: #2a2f3a;
+    --text: #e8eaed;
+    --muted: #9aa3af;
+    --accent: #4f9cf9;
+    --ok: #35c07a;
+    --warn: #e8b339;
+    --err: #f06464;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    max-width: 720px;
+    margin-inline: auto;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input {
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #0d0f13;
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  button {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: #222733;
+    color: var(--text);
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #2c3342; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 600; }
+  button.danger { border-color: #6b2b2b; color: #ffb4b4; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kv { background: #0d0f13; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .kv .k { color: var(--muted); font-size: 11px; }
+  .kv .v { font-size: 20px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; background: #222733; color: var(--muted); }
+  .badge.ok { background: #123526; color: #7ee2ad; }
+  .badge.warn { background: #3a2f12; color: #f0ce7c; }
+  .badge.err { background: #3b1919; color: #ff9d9d; }
+  #log {
+    height: 180px;
+    overflow: auto;
+    background: #0d0f13;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font: 12px/1.5 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .statusline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+  <h1>ESP32C3-AHT10 配网 / 温湿度</h1>
+  <div class="sub">Web Bluetooth：Chrome / Edge（电脑需蓝牙适配器；Android Chrome 也可）</div>
+
+  <div class="card">
+    <h2>连接</h2>
+    <div class="statusline">
+      <span id="connBadge" class="badge">未连接</span>
+      <span id="devName" class="sub" style="margin:0"></span>
+    </div>
+    <div class="row">
+      <button id="btnConnect" class="primary">搜索并连接设备</button>
+      <button id="btnDisconnect" disabled>断开</button>
+    </div>
+    <div class="hint">设备名：ESP32C3-AHT10；按服务 UUID 过滤：6f1a0001-b5a3-4c9e-8f21-1a2b3c4d5e6f</div>
+  </div>
+
+  <div class="card">
+    <h2>实时数据</h2>
+    <div class="grid">
+      <div class="kv"><div class="k">温度 (℃)</div><div class="v" id="temp">--</div></div>
+      <div class="kv"><div class="k">湿度 (%)</div><div class="v" id="hum">--</div></div>
+    </div>
+    <div class="row">
+      <span class="badge" id="wifiBadge">WiFi: --</span>
+      <span class="badge" id="mqttBadge">MQTT: --</span>
+      <span class="badge" id="sensorBadge">传感器: --</span>
+      <span class="badge" id="ipBadge">IP: --</span>
+    </div>
+    <div class="row">
+      <button id="btnRead" disabled>读取一次</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>配网参数</h2>
+    <label for="ssid">WiFi 名称（SSID，仅支持 2.4GHz）</label>
+    <input id="ssid" autocomplete="off" placeholder="MyWiFi">
+    <label for="pass">WiFi 密码（开放网络留空）</label>
+    <input id="pass" type="password" autocomplete="off" placeholder="12345678">
+    <div class="row">
+      <button id="btnSend" class="primary" disabled>下发并连接</button>
+      <button id="btnStatus" disabled>刷新状态</button>
+      <button id="btnClear" class="danger" disabled>清除 WiFi</button>
+      <button id="btnRestart" class="danger" disabled>重启设备</button>
+    </div>
+    <div class="hint">仅配置 WiFi，会保存到设备 NVS、断电不丢；巴法云私钥和主题已固定写在固件 main/app_config.h 中。</div>
+  </div>
+
+  <div class="card">
+    <h2>日志</h2>
+    <div id="log"></div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  const SERVICE_UUID = '6f1a0001-b5a3-4c9e-8f21-1a2b3c4d5e6f';
+  const PROV_UUID    = '6f1a0002-b5a3-4c9e-8f21-1a2b3c4d5e6f';
+  const STATUS_UUID  = '6f1a0003-b5a3-4c9e-8f21-1a2b3c4d5e6f';
+  const SENSOR_UUID  = '6f1a0004-b5a3-4c9e-8f21-1a2b3c4d5e6f';
+  const EVENT_UUID   = '6f1a0005-b5a3-4c9e-8f21-1a2b3c4d5e6f';
+  const IP_UUID      = '6f1a0006-b5a3-4c9e-8f21-1a2b3c4d5e6f';
+  const ESS_SERVICE_UUID = '0000181a-0000-1000-8000-00805f9b34fb';
+  const ESS_TEMP_UUID    = '00002a6e-0000-1000-8000-00805f9b34fb';
+  const ESS_HUM_UUID     = '00002a6f-0000-1000-8000-00805f9b34fb';
+
+  const $ = (id) => document.getElementById(id);
+  const logEl = $('log');
+
+  let device = null;
+  let server = null;
+  let provChar = null;
+  let statusChar = null;
+  let sensorChar = null;
+  let eventChar = null;
+  let ipChar = null;
+
+  const WIFI_TEXT = ['未连接', '连接中', '已连接', '连接失败'];
+  const MQTT_TEXT = ['未启动', '连接中', '已连接', '已断开'];
+
+  function log(msg) {
+    const t = new Date().toLocaleTimeString();
+    logEl.textContent += `[${t}] ${msg}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setBadge(el, text, kind) {
+    el.textContent = text;
+    el.className = 'badge' + (kind ? ' ' + kind : '');
+  }
+
+  function setConnected(connected) {
+    $('btnConnect').disabled = connected;
+    $('btnDisconnect').disabled = !connected;
+    $('btnRead').disabled = !connected;
+    $('btnSend').disabled = !connected;
+    $('btnStatus').disabled = !connected;
+    $('btnClear').disabled = !connected;
+    $('btnRestart').disabled = !connected;
+    setBadge($('connBadge'), connected ? '已连接' : '未连接', connected ? 'ok' : '');
+  }
+
+  function decodeUtf8(value) {
+    return new TextDecoder('utf-8').decode(new Uint8Array(
+      value.buffer, value.byteOffset, value.byteLength));
+  }
+
+  function parseStatus(text) {
+    try {
+      const st = JSON.parse(text);
+      const w = st.w | 0;
+      const m = st.m | 0;
+      const s = st.s | 0;
+      setBadge($('wifiBadge'), 'WiFi: ' + (WIFI_TEXT[w] || w),
+               w === 2 ? 'ok' : (w === 1 ? 'warn' : (w === 3 ? 'err' : '')));
+      setBadge($('mqttBadge'), 'MQTT: ' + (MQTT_TEXT[m] || m),
+               m === 2 ? 'ok' : (m === 1 ? 'warn' : (m === 3 ? 'err' : '')));
+      setBadge($('sensorBadge'), '传感器: ' + (s ? '有效' : '无数据'), s ? 'ok' : 'warn');
+    } catch (e) {
+      log('状态解析失败: ' + text);
+    }
+  }
+
+  function parseSensor(text) {
+    const parts = text.split(',');
+    if (parts.length >= 2) {
+      const t = parseFloat(parts[0]);
+      const h = parseFloat(parts[1]);
+      const valid = parts.length < 3 || parts[2].trim() !== '0';
+      if (Number.isFinite(t)) $('temp').textContent = t.toFixed(1);
+      if (Number.isFinite(h)) $('hum').textContent = h.toFixed(1);
+      if (!valid) {
+        $('temp').textContent = '--';
+        $('hum').textContent = '--';
+      }
+    }
+  }
+
+  async function readStatus() {
+    if (!statusChar) return;
+    const v = await statusChar.readValue();
+    parseStatus(decodeUtf8(v));
+  }
+
+  async function readIp() {
+    if (!ipChar) return;
+    const v = await ipChar.readValue();
+    const ip = decodeUtf8(v).trim();
+    setBadge($('ipBadge'), 'IP: ' + (ip || '--'), ip ? 'ok' : '');
+  }
+
+  async function readSensor() {
+    if (!sensorChar) return;
+    const v = await sensorChar.readValue();
+    parseSensor(decodeUtf8(v));
+  }
+
+  async function sendJson(obj) {
+    if (!provChar) throw new Error('配网特征未就绪');
+    const text = JSON.stringify(obj) + '\n';
+    const bytes = new TextEncoder().encode(text);
+
+    // 按 20 字节分包，兼容默认 MTU=23 的手机；设备端会自动拼接
+    for (let i = 0; i < bytes.length; i += 20) {
+      const chunk = bytes.slice(i, i + 20);
+      await provChar.writeValueWithResponse(chunk);
+    }
+    log('已下发: ' + text.trim());
+  }
+
+  async function subscribe(char, handler, name) {
+    if (!char) return;
+    try {
+      await char.startNotifications();
+      char.addEventListener('characteristicvaluechanged', (e) => handler(decodeUtf8(e.target.value)));
+      log('已订阅: ' + name);
+    } catch (e) {
+      log('订阅 ' + name + ' 失败: ' + e.message);
+    }
+  }
+
+  async function connect() {
+    if (!navigator.bluetooth) {
+      alert('当前浏览器不支持 Web Bluetooth，请使用电脑 Chrome/Edge 或 Android Chrome。');
+      return;
+    }
+    try {
+      log('正在搜索设备...');
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE_UUID] }],
+        optionalServices: [SERVICE_UUID, ESS_SERVICE_UUID],
+      });
+      device.addEventListener('gattserverdisconnected', onDisconnected);
+      $('devName').textContent = device.name || device.id;
+
+      server = await device.gatt.connect();
+      log('已连接 GATT: ' + (device.name || ''));
+
+      const service = await server.getPrimaryService(SERVICE_UUID);
+      provChar = await service.getCharacteristic(PROV_UUID);
+      statusChar = await service.getCharacteristic(STATUS_UUID);
+      sensorChar = await service.getCharacteristic(SENSOR_UUID);
+      eventChar = await service.getCharacteristic(EVENT_UUID);
+      ipChar = await service.getCharacteristic(IP_UUID);
+
+      setConnected(true);
+      await subscribe(statusChar, parseStatus, '状态');
+      await subscribe(sensorChar, parseSensor, '温湿度');
+      await subscribe(eventChar, (ev) => {
+        log('事件: ' + ev);
+      }, '事件');
+
+      // 标准 ESS 服务（可选，有些设备/浏览器可能不支持）
+      try {
+        const ess = await server.getPrimaryService(ESS_SERVICE_UUID);
+        const tChar = await ess.getCharacteristic(ESS_TEMP_UUID);
+        const hChar = await ess.getCharacteristic(ESS_HUM_UUID);
+        const decodeT = (v) => { const d = new DataView(v.buffer, v.byteOffset, v.byteLength); return d.getInt16(0, true) / 100; };
+        const decodeH = (v) => { const d = new DataView(v.buffer, v.byteOffset, v.byteLength); return d.getUint16(0, true) / 100; };
+        await tChar.startNotifications();
+        await hChar.startNotifications();
+        let tVal = null, hVal = null;
+        const updateEss = () => {
+          if (tVal !== null) $('temp').textContent = tVal.toFixed(2);
+          if (hVal !== null) $('hum').textContent = hVal.toFixed(2);
+        };
+        tChar.addEventListener('characteristicvaluechanged', (e) => { tVal = decodeT(e.target.value); updateEss(); });
+        hChar.addEventListener('characteristicvaluechanged', (e) => { hVal = decodeH(e.target.value); updateEss(); });
+        tVal = decodeT(await tChar.readValue());
+        hVal = decodeH(await hChar.readValue());
+        updateEss();
+        log('已读取标准 ESS 温湿度');
+      } catch (e) {
+        log('标准 ESS 服务不可用（可忽略）');
+      }
+
+      await readStatus();
+      await readIp();
+      await readSensor();
+    } catch (e) {
+      log('连接失败: ' + e.message);
+      disconnect();
+    }
+  }
+
+  function disconnect() {
+    try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (e) {}
+    onDisconnected();
+  }
+
+  function onDisconnected() {
+    provChar = statusChar = sensorChar = eventChar = ipChar = null;
+    server = null;
+    setConnected(false);
+    log('设备已断开');
+  }
+
+  $('btnConnect').addEventListener('click', connect);
+  $('btnDisconnect').addEventListener('click', disconnect);
+
+  $('btnRead').addEventListener('click', async () => {
+    try {
+      await readStatus();
+      await readIp();
+      await readSensor();
+    } catch (e) {
+      log('读取失败: ' + e.message);
+    }
+  });
+
+  $('btnSend').addEventListener('click', async () => {
+    const ssid = $('ssid').value.trim();
+    const pass = $('pass').value;
+    if (!ssid) {
+      alert('请填写 WiFi 名称（SSID）');
+      return;
+    }
+    try {
+      $('btnSend').disabled = true;
+      await sendJson({ ssid, pass });
+      log('配置已发送，等待设备返回状态/事件...');
+    } catch (e) {
+      log('下发失败: ' + e.message);
+    } finally {
+      $('btnSend').disabled = false;
+    }
+  });
+
+  $('btnStatus').addEventListener('click', async () => {
+    try {
+      await sendJson({ cmd: 'status' });
+      await readStatus();
+      await readIp();
+    } catch (e) { log('刷新失败: ' + e.message); }
+  });
+
+  $('btnClear').addEventListener('click', async () => {
+    if (!confirm('确定清除设备中保存的 WiFi 配置并断开连接？')) return;
+    try {
+      await sendJson({ cmd: 'clear_wifi' });
+    } catch (e) { log('操作失败: ' + e.message); }
+  });
+
+  $('btnRestart').addEventListener('click', async () => {
+    if (!confirm('确定重启设备？')) return;
+    try {
+      await sendJson({ cmd: 'restart' });
+    } catch (e) { log('操作失败: ' + e.message); }
+  });
+
+  if (!navigator.bluetooth) {
+    log('当前浏览器不支持 Web Bluetooth。请用电脑 Chrome/Edge（需蓝牙适配器）或 Android Chrome 打开本页面。');
+  }
+  setConnected(false);
+})();
+</script>
+</body>
+</html>

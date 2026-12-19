@@ -1,0 +1,47 @@
+# =============================================================================
+# sdkconfig.defaults - ESP32-C3 + 4MB flash + WiFi/BLE coex + AHT10 + Bemfa MQTT
+# Target is selected with: idf.py set-target esp32c3
+# NOTE: keep this file ASCII-only (kconfgen reads it with the system codepage).
+# =============================================================================
+
+# ---- Flash: OpenLuat CORE ESP32-C3 board has 4MB flash, must use DIO mode ----
+# (IO12/IO13 are not connected to flash on this board)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# ---- Custom partition table: NVS + 2MB factory app ----
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# ---- Console ----
+# Keep default: UART0 primary (classic board via CH343) plus USB Serial/JTAG
+# secondary output (compact board with direct USB), so both revisions show logs.
+
+# ---- WiFi + BLE software coexistence (required: single 2.4GHz radio) ----
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# ---- Bluetooth: BLE only, NimBLE, peripheral + broadcaster ----
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+# Allow phones to negotiate a larger MTU; protocol also works with MTU=23.
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=256
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=4096
+# No BLE 5 extended advertising / 2M PHY needed; saves flash and RAM.
+CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
+
+# ---- WiFi memory tuning for ESP32-C3 (no PSRAM, BLE + MQTT need RAM) ----
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_RX_BA_WIN=4
+CONFIG_ESP_WIFI_TX_BA_WIN=4
+CONFIG_LWIP_MAX_SOCKETS=6
+
+# ---- Log level ----
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

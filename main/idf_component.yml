@@ -1,0 +1,5 @@
+## IDF Component Manager Manifest File
+## 本项目只使用 ESP-IDF 内置组件（WiFi / NimBLE / esp-mqtt / cJSON / i2c_master），
+## 无需下载任何托管组件，离线也能编译。
+dependencies:
+  idf: ">=5.2"
